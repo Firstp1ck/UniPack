@@ -24,9 +24,6 @@ For install options, supported package managers, and the key reference, see [REA
 
 ---
 
----
-
-
 ## [0.1.3] - 2026-04-23
 
 # UniPack v0.1.3
