@@ -1,6 +1,6 @@
 [package]
 name = "unipack"
-version = "0.1.4"
+version = "0.1.5"
 edition = "2024"
 description = "A unified TUI for browsing and managing packages across package managers."
 license = "MIT"

@@ -8,6 +8,7 @@
 #
 # Options:
 #   --dry-run    Preview all changes without executing them
+#   --github-only Publish a prepared release commit to GitHub without prompts
 #   --from-phase N   Jump in at phase N (only 5 supported: AUR SHA, pushes, PKGBUILD sync, wiki)
 #   --pkgrel     How to adjust AUR PKGBUILD pkgrel after setting pkgver:
 #                reset — set pkgrel to 1 (use when pkgver bumps)
@@ -42,6 +43,7 @@ RELEASE_ASSET_AARCH64="unipack-aarch64"
 GITHUB_REPO="${UNIPACK_GITHUB_REPO:-firstp1ck/unipack}"
 WIKI_DIR="${UNIPACK_WIKI_DIR:-}"
 DRY_RUN=false
+GITHUB_ONLY=false
 # AUR PKGBUILD pkgrel handling in phase 3: reset | keep | bump (set via --pkgrel or prompt)
 PKGREL_MODE=""
 PKGREL_CLI_SET=false
@@ -183,6 +185,9 @@ dry_run_cmd() {
 confirm_continue() {
   local msg="${1:-Continue?}"
   local response
+  if [[ "${GITHUB_ONLY}" == true ]]; then
+    return 1
+  fi
   while true; do
     printf "%b%s [Y/n]: %b" "${CYAN}" "${msg}" "${RESET}"
     read -r response
@@ -499,13 +504,13 @@ phase4_build_release() {
     log_error "cargo clippy failed"
     confirm_continue "Continue despite clippy failure?" || return 1
   fi
-  if ! dry_run_cmd cargo test -- --test-threads=1; then
-    log_error "cargo test failed"
-    confirm_continue "Continue despite test failure?" || return 1
-  fi
   if ! dry_run_cmd cargo check; then
     log_error "cargo check failed"
     confirm_continue "Continue despite cargo check failure?" || return 1
+  fi
+  if ! dry_run_cmd cargo test -- --test-threads=1; then
+    log_error "cargo test failed"
+    confirm_continue "Continue despite test failure?" || return 1
   fi
   if ! dry_run_cmd cargo audit; then
     log_error "cargo audit failed"
@@ -526,7 +531,12 @@ phase4_build_release() {
   log_success "Release binary built"
 
   log_step "Committing and pushing changes"
-  if [[ "${DRY_RUN}" == true ]]; then
+  if [[ "${GITHUB_ONLY}" == true ]]; then
+    if [[ -n "$(git status --porcelain)" ]]; then
+      log_error "The release checks modified the prepared commit."
+      return 1
+    fi
+  elif [[ "${DRY_RUN}" == true ]]; then
     log_info "[DRY-RUN] Would commit all changes with message: Release v${new_ver}"
     log_info "[DRY-RUN] Would push to origin"
   else
@@ -558,7 +568,11 @@ phase4_build_release() {
   fi
 
   log_step "Pushing tag to GitHub"
-  dry_run_cmd git push origin "${tag}"
+  if [[ "${GITHUB_ONLY}" == true ]]; then
+    dry_run_cmd git push --atomic origin HEAD:refs/heads/main "refs/tags/${tag}"
+  else
+    dry_run_cmd git push origin "${tag}"
+  fi
   log_success "Tag pushed to GitHub"
 
   log_step "GitHub Release (Actions workflow)"
@@ -574,6 +588,10 @@ phase4_build_release() {
       log_warn "Release notes file missing: ${release_file} — workflow will fall back to the tag message or a default body."
     fi
     log_info "Monitor: https://github.com/${GITHUB_REPO}/actions (workflow: Release)"
+  fi
+
+  if [[ "${GITHUB_ONLY}" == true ]]; then
+    return 0
   fi
 
   log_step "Verifying crates.io publish (dry-run)"
@@ -1128,6 +1146,27 @@ EOF
 # Main
 # ============================================================================
 
+# Publish a prepared commit through the GitHub tag workflow.
+publish_github_only() {
+  local version="${1}" remote_tag
+  cd "${UNIPACK_DIR}"
+  if ! validate_semver "${version}" || [[ "$(get_current_version)" != "${version}" ]]; then
+    log_error "Provide the prepared Cargo.toml version for --github-only."
+    return 1
+  fi
+  if [[ ! -f "Release-docs/RELEASE_v${version}.md" ]]; then
+    log_error "Missing release notes for v${version}."
+    return 1
+  fi
+  check_preflight || return 1
+  remote_tag="$(git ls-remote --tags origin "refs/tags/v${version}")" || return 1
+  if [[ -n "${remote_tag}" ]] || git show-ref --verify --quiet "refs/tags/v${version}"; then
+    log_error "Tag v${version} already exists."
+    return 1
+  fi
+  phase4_build_release "${version}"
+}
+
 main() {
   local new_version=""
   local current old_version final_status
@@ -1137,6 +1176,10 @@ main() {
       --dry-run)
         DRY_RUN=true
         log_warn "DRY RUN MODE - No changes will be made"
+        shift
+        ;;
+      --github-only)
+        GITHUB_ONLY=true
         shift
         ;;
       --from-phase)
@@ -1162,10 +1205,11 @@ main() {
         ;;
       -h|--help)
         cat <<'EOF'
-Usage: release.sh [--dry-run] [--from-phase 5] [--pkgrel MODE] [version]
+Usage: release.sh [--dry-run] [--github-only | --from-phase 5] [--pkgrel MODE] [version]
 
 Options:
   --dry-run        Preview all changes without executing them
+  --github-only    Check and publish a prepared release commit through GitHub
   --from-phase 5   Run only phase 5 (AUR SHA sums, AUR pushes, PKGBUILD sync, wiki); skips phases 1–4
   --pkgrel MODE    AUR pkgrel after pkgver update: reset, keep, or bump (omit = prompt if TTY); ignored with --from-phase 5
   -h, --help       Show this help message
@@ -1189,6 +1233,15 @@ EOF
         ;;
     esac
   done
+
+  if [[ "${GITHUB_ONLY}" == true ]]; then
+    if [[ "${START_FROM_PHASE}" != 0 || "${PKGREL_CLI_SET}" == true ]]; then
+      log_error "--github-only cannot be combined with --from-phase or --pkgrel."
+      return 1
+    fi
+    publish_github_only "${new_version}"
+    return
+  fi
 
   if [[ "${PKGREL_CLI_SET}" == true && "${START_FROM_PHASE}" != "5" ]]; then
     case "${PKGREL_MODE}" in
