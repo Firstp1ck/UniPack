@@ -132,7 +132,7 @@ mod tests {
 
     #[test]
     fn collect_empty_managers_yields_empty() {
-        assert!(collect_all_upgradables(&[]).is_empty());
+        assert_eq!(collect_all_upgradables(&[]), []);
     }
 
     #[test]
@@ -173,7 +173,10 @@ mod tests {
         };
         let managers = [pm];
         let per_pm = vec![None];
-        assert!(collect_upgradables_from_cached_lists(&managers, &per_pm).is_empty());
+        assert_eq!(
+            collect_upgradables_from_cached_lists(&managers, &per_pm),
+            []
+        );
     }
 
     #[test]
