@@ -246,9 +246,7 @@ fn drain_single_upgrade(app: &mut App, rx: &SingleUpgradeReceiver, update_tx: &U
             Ok(_) => {
                 app.message = Some(format!("Upgraded {name}"));
                 app.load_packages_sync();
-                for slot in &mut app.pm_pending_updates {
-                    *slot = None;
-                }
+                app.pm_pending_updates.fill(None);
                 spawn_update_refresh(&app.package_managers, update_tx);
             }
             Err(e) => {
@@ -372,9 +370,7 @@ fn on_multi_upgrade_finished(
     app.multi_upgrade = None;
     app.message = Some(multi_upgrade_summary(agg));
     app.load_packages_sync();
-    for slot in &mut app.pm_pending_updates {
-        *slot = None;
-    }
+    app.pm_pending_updates.fill(None);
     spawn_update_refresh(&app.package_managers, update_tx);
     prune_overlay_after_bulk_upgrade(app, &agg.successes, &agg.full_system_successes);
     agg.ok = 0;
@@ -804,8 +800,6 @@ fn open_all_upgradables_overlay(app: &mut App) {
 /// Re-runs a blocking list load on the active PM and kicks off an update-count refresh.
 fn refresh_active_pm(app: &mut App, update_tx: &UpdateCountSender) {
     app.load_packages_sync();
-    for slot in &mut app.pm_pending_updates {
-        *slot = None;
-    }
+    app.pm_pending_updates.fill(None);
     spawn_update_refresh(&app.package_managers, update_tx);
 }

@@ -176,9 +176,7 @@ impl App {
     pub fn bump_upgrade_epoch(&mut self) {
         self.pending_upgrade_merge = None;
         self.upgrade_merge_backlog.clear();
-        for s in &mut self.pending_upgrade_fetch_rid {
-            *s = None;
-        }
+        self.pending_upgrade_fetch_rid.fill(None);
         for g in &mut self.upgrade_fetch_gen {
             *g = g.wrapping_add(1);
         }
